@@ -1,0 +1,94 @@
+# RoadEye stack: postgres -> ai-service + backend -> frontend.
+# NOTE: written in a sandbox without a Docker daemon, so `docker compose up --build` has NOT been verified end to end
+# (the compose file passes `docker compose config`, and every service was run natively and tested).
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-roadeye}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-roadeye}
+      POSTGRES_DB: ${POSTGRES_DB:-roadeye}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  ai-service:
+    build: ./ai-service
+    environment:
+      PORT: "8000"
+      MODEL_PATH: ${MODEL_PATH:-/app/models/best.pt}
+      MODEL_NAME: ${MODEL_NAME:-}
+      DEMO_MODE: ${DEMO_MODE:-auto}
+      CONFIDENCE_THRESHOLD: ${CONFIDENCE_THRESHOLD:-0.25}
+      IOU_THRESHOLD: ${IOU_THRESHOLD:-0.45}
+      IMAGE_SIZE: ${IMAGE_SIZE:-640}
+      MAX_IMAGE_BYTES: ${MAX_IMAGE_BYTES:-10485760}
+      MAX_IMAGE_PIXELS: ${MAX_IMAGE_PIXELS:-50000000}
+      LABEL_MAP_PATH: ${LABEL_MAP_PATH:-}
+    volumes:
+      - ./ai-service/models:/app/models
+    ports:
+      - "${AI_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      PORT: "8080"
+      DATABASE_URL: postgres://${POSTGRES_USER:-roadeye}:${POSTGRES_PASSWORD:-roadeye}@postgres:5432/${POSTGRES_DB:-roadeye}
+      AI_SERVICE_URL: http://ai-service:8000
+      AI_TIMEOUT: ${AI_TIMEOUT:-60}
+      UPLOAD_DIR: /app/uploads
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-10485760}
+      # The default is a placeholder: with APP_ENV=production the backend refuses to start until you set a real secret.
+      JWT_SECRET: ${JWT_SECRET:-dev-insecure-secret-do-not-use-in-production}
+      JWT_TTL_HOURS: ${JWT_TTL_HOURS:-24}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:3000}
+      # Demo-friendly default: seeds a demo login + ~45 records that are all labelled DEMO. Set false for real use.
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      DEMO_USER_EMAIL: ${DEMO_USER_EMAIL:-demo@roadeye.local}
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-roadeye-demo}
+      MAP_DEFAULT_LAT: ${MAP_DEFAULT_LAT:-37.95}
+      MAP_DEFAULT_LNG: ${MAP_DEFAULT_LNG:-58.38}
+      MAP_DEFAULT_ZOOM: ${MAP_DEFAULT_ZOOM:-12}
+      DEFAULT_CONFIDENCE: ${DEFAULT_CONFIDENCE:-0.25}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - uploads:/app/uploads
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/api/v1/health', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  uploads:

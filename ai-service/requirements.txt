@@ -1,0 +1,10 @@
+# Runtime dependencies (versions tested together). torch/torchvision are intentionally NOT
+# listed: the Dockerfile installs CPU wheels first; locally run `pip install torch torchvision`.
+ultralytics==8.4.220
+opencv-python-headless==5.1.0.95
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+python-multipart==0.0.34
+pydantic==2.14.4
+Pillow==13.0.0
+numpy==2.5.5

@@ -1,0 +1,29 @@
+# env / secrets
+.env
+*.pem
+
+# uploads & model weights (never commit)
+backend/uploads/
+ai-service/models/*.pt
+ai-service/models/*.onnx
+!ai-service/models/.gitkeep
+
+# go
+backend/bin/
+*.test
+*.out
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# node
+node_modules/
+frontend/dist/
+
+# os/editor
+.DS_Store
+.idea/
+.vscode/
